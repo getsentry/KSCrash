@@ -27,6 +27,21 @@
 #import <XCTest/XCTest.h>
 
 #import "KSCrashMonitorContext.h"
+#import "KSMachineContext.h"
+#import "KSSystemCapabilities.h"
+#import "KSThread.h"
+
+#if KSCRASH_HAS_THREADS_API
+static uint64_t threadIDOfPort(thread_t thread)
+{
+    thread_identifier_info_data_t info;
+    mach_msg_type_number_t count = THREAD_IDENTIFIER_INFO_COUNT;
+    if (thread_info(thread, THREAD_IDENTIFIER_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS) {
+        return 0;
+    }
+    return info.thread_id;
+}
+#endif
 
 @interface KSMachineContext_Tests : XCTestCase
 @end
@@ -116,5 +131,22 @@
     ksmc_getContextForThread(ksthread_self(), &machineContext, true);
     XCTAssertEqual(machineContext.threadCount, MAX_CAPTURED_THREADS);
 }
+
+#if KSCRASH_HAS_THREADS_API
+- (void)testThreadForIDFindsTheThread
+{
+    uint64_t currentThreadID = threadIDOfPort((thread_t)ksthread_self());
+    XCTAssertNotEqual(currentThreadID, 0);
+
+    thread_t thread = ksmc_threadForID(mach_task_self(), currentThreadID);
+    XCTAssertEqual(thread, (thread_t)ksthread_self());
+    mach_port_deallocate(mach_task_self(), thread);
+}
+
+- (void)testThreadForIDReturnsNullForAnUnknownID
+{
+    XCTAssertEqual(ksmc_threadForID(mach_task_self(), UINT64_MAX), (thread_t)MACH_PORT_NULL);
+}
+#endif
 
 @end
