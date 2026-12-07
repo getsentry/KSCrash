@@ -313,6 +313,10 @@ static void getCrashInfo(const struct mach_header *header, KSBinaryImage *buffer
 #pragma clang diagnostic ignored "-Wcast-align"
     crash_info_t *crashInfo =
         (crash_info_t *)getsectiondata((mach_header_t *)header, SEG_DATA, KSDL_SECT_CRASH_INFO, &size);
+    if (crashInfo == NULL) {
+        crashInfo =
+            (crash_info_t *)getsectiondata((mach_header_t *)header, "__DATA_DIRTY", KSDL_SECT_CRASH_INFO, &size);
+    }
 #pragma clang diagnostic pop
     if (crashInfo == NULL) {
         return;
@@ -328,7 +332,8 @@ static void getCrashInfo(const struct mach_header *header, KSBinaryImage *buffer
         KSLOG_TRACE("Skipped reading crash info: section memory is not readable");
         return;
     }
-    if (crashInfo->version != 4 && crashInfo->version != 5) {
+    // Later versions (including v7) keep the fields we read at the same offsets.
+    if (crashInfo->version < 4) {
         KSLOG_TRACE("Skipped reading crash info: invalid version '%d'", crashInfo->version);
         return;
     }

@@ -25,6 +25,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <mach-o/loader.h>
 #import <string.h>
 
 #import "KSBinaryImageCache.h"
@@ -42,6 +43,54 @@
     ksdl_init();
     [NSThread sleepForTimeInterval:0.1];
 }
+
+#if __LP64__
+- (void)testReadsVersion7CrashInfoInDataDirty
+{
+    // As in upstream #950, use an image with no __DATA segment. With __TEXT.vmaddr == 0
+    // the slide is the header address and the section address is relative to that header.
+    typedef struct {
+        struct mach_header_64 header;
+        struct segment_command_64 text;
+        struct segment_command_64 dirty;
+        struct section_64 section;
+        struct {
+            uint64_t version;
+            const char *message, *signature, *backtrace, *message2;
+        } info;
+    } TestImage;
+    TestImage fixture = {
+        .header = { .magic = MH_MAGIC_64,
+                    .filetype = MH_DYLIB,
+                    .ncmds = 2,
+                    .sizeofcmds = 2 * sizeof(struct segment_command_64) + sizeof(struct section_64) },
+        .text = { .cmd = LC_SEGMENT_64,
+                  .cmdsize = sizeof(struct segment_command_64),
+                  .segname = SEG_TEXT,
+                  .vmsize = sizeof(TestImage),
+                  .filesize = sizeof(TestImage) },
+        .dirty = { .cmd = LC_SEGMENT_64,
+                   .cmdsize = sizeof(struct segment_command_64) + sizeof(struct section_64),
+                   .segname = "__DATA_DIRTY",
+                   .vmaddr = offsetof(TestImage, info),
+                   .vmsize = sizeof(fixture.info),
+                   .nsects = 1 },
+        .section = { .sectname = "__crash_info",
+                     .segname = "__DATA_DIRTY",
+                     .addr = offsetof(TestImage, info),
+                     .size = sizeof(fixture.info) },
+        .info = { .version = 7, .message = "assertion message" },
+    };
+    KSBinaryImage image = { 0 };
+    XCTAssertTrue(ksdl_binaryImageForHeader(&fixture, "test", &image));
+    XCTAssertEqual(image.crashInfoMessage, fixture.info.message);
+
+    fixture.info.version = 3;
+    image = (KSBinaryImage) { 0 };
+    XCTAssertTrue(ksdl_binaryImageForHeader(&fixture, "test", &image));
+    XCTAssertEqual(image.crashInfoMessage, NULL);
+}
+#endif
 
 - (void)testImageUUID
 {
